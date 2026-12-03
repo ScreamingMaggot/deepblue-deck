@@ -74,6 +74,18 @@ var MEDIA = {
 };
 
 var N = 23;
+
+/* 资源基址：github.io 的静态资源太慢（实测 28 KB/s），页面仍放 github.io，
+   图片与动图改从 jsDelivr 取（同一仓库，实测 277 KB/s，快 10 倍）。
+   其他环境（本机、自有服务器）一律走相对路径，不依赖外网。
+   注意：jsDelivr 对 @v1 是永久缓存，仓库更新后要打新 tag 再改这里的版本号。 */
+var ASSET = (function(){
+  var over = new URLSearchParams(location.search).get('asset');
+  if (over) return over.replace(/\/?$/, '/');
+  if (/\.github\.io$/.test(location.hostname))
+    return 'https://cdn.jsdelivr.net/gh/ScreamingMaggot/deepblue-deck@v1/';
+  return '';
+})();
 var stage = document.getElementById('stage');
 var bar = document.getElementById('bar');
 var hud = document.getElementById('hud');
@@ -144,7 +156,7 @@ function mount(page){
       slot.appendChild(f);
     } else {
       var v = document.createElement('video');
-      v.src = slot.dataset.src;
+      v.src = ASSET + slot.dataset.src;
       v.muted = true; v.loop = true; v.playsInline = true;
       v.setAttribute('muted',''); v.setAttribute('playsinline',''); v.setAttribute('webkit-playsinline','');
       v.autoplay = true; v.preload = 'auto';
@@ -160,7 +172,7 @@ function mount(page){
 function ensure(i){
   if (i < 1 || i > N) return null;
   var img = pages[i - 1]._img;
-  if (!img.getAttribute('src')) img.src = 'slides/' + pad(i) + '.webp';
+  if (!img.getAttribute('src')) img.src = ASSET + 'slides/' + pad(i) + '.webp';
   return img;
 }
 
@@ -175,7 +187,7 @@ function prefetchMedia(i){
     var v = document.createElement('video');   // 不挂到 DOM，只借用网络栈
     v.preload = 'auto';
     v.muted = true;
-    v.src = m.src;
+    v.src = ASSET + m.src;
     v.load();
   });
 }
