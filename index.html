@@ -23,9 +23,12 @@
   .page>img.bg{position:absolute;left:0;top:0;width:1920px;height:1080px;display:block;
     -webkit-user-drag:none;user-select:none;backface-visibility:hidden}
 
-  /* 媒体位：严格按 PPT 形状框定位，四边留黑，避免露出底图上的视频封面 */
-  .slot{position:absolute;background:#000;overflow:hidden;z-index:2}
-  .slot iframe,.slot video{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+  /* 媒体位：严格按 PPT 形状框定位。未加载完不铺黑，露出底图上原有的那一帧，避免黑块 */
+  .slot{position:absolute;overflow:hidden;z-index:2;background:transparent;transition:background-color .25s}
+  .slot.ready{background:#000}
+  .slot iframe,.slot video{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;
+    opacity:0;transition:opacity .3s var(--ease)}
+  .slot.ready iframe,.slot.ready video{opacity:1}
 
   #bar{position:fixed;left:0;bottom:0;height:2px;width:0;z-index:5;
     background:linear-gradient(90deg,#3f6cff,#7fe0ee);transition:width 360ms var(--ease);opacity:.85;pointer-events:none}
@@ -137,6 +140,7 @@ function mount(page){
       f.setAttribute('allow','fullscreen; picture-in-picture; encrypted-media');
       f.setAttribute('referrerpolicy','no-referrer-when-downgrade');
       f.title = '演示视频';
+      f.addEventListener('load', function(){ slot.classList.add('ready'); });
       slot.appendChild(f);
     } else {
       var v = document.createElement('video');
@@ -145,6 +149,7 @@ function mount(page){
       v.setAttribute('muted',''); v.setAttribute('playsinline',''); v.setAttribute('webkit-playsinline','');
       v.autoplay = true; v.preload = 'auto';
       v.addEventListener('loadeddata', function(){ v.play().catch(function(){}); });
+      v.addEventListener('playing', function(){ slot.classList.add('ready'); });
       slot.appendChild(v);
       v.play && v.play().catch(function(){});
     }
