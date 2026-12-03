@@ -164,6 +164,22 @@ function ensure(i){
   return img;
 }
 
+/* ── 动图 mp4 提前拉到浏览器缓存，翻到那页不用等 ── */
+var pf = {};
+function prefetchMedia(i){
+  var list = MEDIA[i];
+  if (!list) return;
+  list.forEach(function(m){
+    if (m.t !== 'mp4' || pf[m.src]) return;
+    pf[m.src] = 1;
+    var v = document.createElement('video');   // 不挂到 DOM，只借用网络栈
+    v.preload = 'auto';
+    v.muted = true;
+    v.src = m.src;
+    v.load();
+  });
+}
+
 var cur = 0;
 function go(n, push){
   n = Math.max(0, Math.min(N - 1, n));
@@ -174,6 +190,7 @@ function go(n, push){
   ensure(idx);                       // 当前页
   ensure(idx + 1);                   // 下一页预热
   setTimeout(function(){ ensure(idx + 2); ensure(idx - 1); }, 600);
+  setTimeout(function(){ prefetchMedia(idx + 1); prefetchMedia(idx + 2); }, 1400);
   elCur.textContent = pad(idx);
   bar.style.width = (idx / N * 100) + '%';
   mount(pages[n]);
