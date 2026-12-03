@@ -216,11 +216,14 @@ go(startIdx, false);
 
 (function reveal(){
   var im = pages[startIdx]._img, done = false;
-  function off(){ if (done) return; done = true; boot.classList.add('gone'); }
-  if (im.complete && im.naturalWidth) return off();
+  function off(){ if (done) return; done = true; clearInterval(tick); boot.classList.add('gone'); }
+  function ready(){ return im.complete && im.naturalWidth > 0; }
+  if (ready()) return off();
   im.addEventListener('load', off);
   im.addEventListener('error', off);
-  setTimeout(off, 6000);          // 网络再慢也别把人关在黑屏里
+  // load 事件偶尔在慢网下迟迟不触发，直接轮询像素是否到位
+  var tick = setInterval(function(){ if (ready()) off(); }, 120);
+  setTimeout(off, 4000);           // 兜底：再慢也不把人关在黑屏里超过 4 秒
 })();
 
 /* 缩略预览：console 里 __deck.go(9) 可跳页 */
