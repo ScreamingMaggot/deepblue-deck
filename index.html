@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>深蓝铸剑 · 答辩放映（PPT 自托管 · 动图与视频原位嵌入）</title>
+<style>
+  :root{--dur:380ms;--ease:cubic-bezier(.22,.61,.36,1)}
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;background:#000;overflow:hidden;overscroll-behavior:none}
+  body{-webkit-font-smoothing:antialiased;touch-action:none}
+  body.idle{cursor:none}
+
+  /* 固定 1920×1080 舞台：动图/视频的坐标就是 PPT 里的 EMU 坐标，缩放只作用于外层 */
+  #fit{position:fixed;inset:0;overflow:hidden;background:#000}
+  #stage{position:absolute;left:0;top:0;width:1920px;height:1080px;background:#000;
+    transform-origin:0 0;will-change:transform;contain:strict}
+
+  .page{position:absolute;inset:0;opacity:0;visibility:hidden;
+    transition:opacity var(--dur) var(--ease),visibility var(--dur)}
+  .page.on{opacity:1;visibility:visible}
+  .page>img.bg{position:absolute;left:0;top:0;width:1920px;height:1080px;display:block;
+    -webkit-user-drag:none;user-select:none;backface-visibility:hidden}
+
+  /* 媒体位：严格按 PPT 形状框定位，四边留黑，避免露出底图上的视频封面 */
+  .slot{position:absolute;background:#000;overflow:hidden;z-index:2}
+  .slot iframe,.slot video{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+
+  #bar{position:fixed;left:0;bottom:0;height:2px;width:0;z-index:5;
+    background:linear-gradient(90deg,#3f6cff,#7fe0ee);transition:width 360ms var(--ease);opacity:.85;pointer-events:none}
+  #hud{position:fixed;right:16px;bottom:12px;z-index:6;pointer-events:none;
+    font:500 12px/1 "Bahnschrift",Consolas,ui-monospace,monospace;letter-spacing:.16em;color:#7e90ad;opacity:0;transition:opacity 260ms}
+  #hud.on{opacity:.82}#hud b{color:#c9d8ef;font-weight:600}
+  #hint{position:fixed;left:16px;bottom:12px;z-index:6;pointer-events:none;
+    font:500 11px/1.6 "Bahnschrift",Consolas,ui-monospace,monospace;letter-spacing:.14em;color:#5a6a85;opacity:0;transition:opacity 400ms}
+  #hint.on{opacity:1}
+  #boot{position:fixed;inset:0;z-index:9;background:#000;display:grid;place-items:center;transition:opacity 320ms var(--ease)}
+  #boot.gone{opacity:0;pointer-events:none}
+  #boot .t{font:500 11px/1 "Bahnschrift",Consolas,ui-monospace,monospace;letter-spacing:.34em;color:#4e5f7c;text-align:center}
+  #boot .n{display:block;margin-top:12px;font-size:15px;letter-spacing:.2em;color:#7fe0ee}
+</style>
+</head>
+<body>
+<div id="fit"><div id="stage"></div></div>
+<div id="bar"></div>
+<div id="hud"><b id="cur">01</b> / <span id="tot">23</span></div>
+<div id="hint">← → 翻页 · 第 9 / 13 / 15 页点视频播放 · F 全屏</div>
+<div id="boot"><div class="t">LOADING<span class="n" id="bl">01</span></div></div>
+
+<script>
+(function(){
+"use strict";
+
+/* ── 幻灯片与媒体清单（坐标来自 V4.4.pptx 的 EMU → 百分比）──────────────
+   x/y/w/h 单位 %，相对 1920×1080 舞台。
+   video 的 src 用 player.bilibili.com + autoplay=0；slot 不写 allow="autoplay"。
+   ─────────────────────────────────────────────────────────────────── */
+var BILI = {
+  p9 : 'https://player.bilibili.com/player.html?isOutside=true&aid=116923941721291&bvid=BV1HBNi6QEWz&cid=39979057318&p=1&autoplay=0',
+  p13: 'https://player.bilibili.com/player.html?isOutside=true&aid=117720758624001&bvid=BV1BhkkzgEqm&cid=44127291253&p=1&autoplay=0',
+  p15: 'https://player.bilibili.com/player.html?isOutside=true&aid=116923958302231&bvid=BV1HqNi6HEXv&cid=39979059516&p=1&autoplay=0'
+};
+
+var MEDIA = {
+  9 : [{ t:'video', x:2.724, y:13.685, w:90.708, h:79.944, src:BILI.p9 }],
+  10: [{ t:'mp4', x:4.927, y:12.472, w:43.417, h:43.028, src:'media/gif29.mp4' },
+       { t:'mp4', x:49.995, y:57.074, w:43.104, h:42.065, src:'media/gif30.mp4' }],
+  13: [{ t:'video', x:3.667, y:9.491, w:89.776, h:87.009, src:BILI.p13 }],
+  15: [{ t:'video', x:31.161, y:37.889, w:60.339, h:54.157, src:BILI.p15 }]
+};
+
+var N = 23;
+var stage = document.getElementById('stage');
+var bar = document.getElementById('bar');
+var hud = document.getElementById('hud');
+var hint = document.getElementById('hint');
+var boot = document.getElementById('boot');
+var elCur = document.getElementById('cur');
+var elBl = document.getElementById('bl');
+
+/* ── 等比缩放 + 居中（3Dshow 里窗口任意拖，必须自己算位移）── */
+function fit(){
+  var s = Math.min(innerWidth / 1920, innerHeight / 1080) || 0;
+  stage.style.transform = 'translate(' + ((innerWidth - 1920*s)/2) + 'px,' + ((innerHeight - 1080*s)/2) + 'px) scale(' + s + ')';
+}
+addEventListener('resize', fit); fit();
+
+var pad = function(n){ return String(n).padStart(2,'0'); };
+var pages = [], mounted = {};
+
+/* ── 建页 ── */
+for (var i = 1; i <= N; i++){
+  var p = document.createElement('section');
+  p.className = 'page';
+  p.dataset.i = i;
+
+  var img = document.createElement('img');
+  img.className = 'bg';
+  img.src = 'slides/' + pad(i) + '.webp';
+  img.alt = '';
+  img.decoding = 'async';
+  if (i === 1) img.fetchPriority = 'high';
+  p.appendChild(img);
+
+  var list = MEDIA[i] || [];
+  list.forEach(function(m){
+    var slot = document.createElement('div');
+    slot.className = 'slot';
+    slot.style.left = m.x + '%';
+    slot.style.top = m.y + '%';
+    slot.style.width = m.w + '%';
+    slot.style.height = m.h + '%';
+    slot.dataset.kind = m.t;
+    slot.dataset.src = m.src;
+    p.appendChild(slot);
+  });
+
+  stage.appendChild(p);
+  pages.push(p);
+}
+
+/* ── 媒体装载：进到这一页才装，离开不卸载（回看不重新加载）── */
+function mount(page){
+  page.querySelectorAll('.slot').forEach(function(slot){
+    if (slot.dataset.done) {
+      if (slot.dataset.kind === 'mp4') { var v = slot.firstChild; if (v && v.play) v.play().catch(function(){}); }
+      return;
+    }
+    slot.dataset.done = '1';
+    if (slot.dataset.kind === 'video'){
+      var f = document.createElement('iframe');
+      f.src = slot.dataset.src;
+      f.setAttribute('frameborder','0');
+      f.setAttribute('scrolling','no');
+      f.setAttribute('allowfullscreen','true');
+      f.setAttribute('allow','fullscreen; picture-in-picture; encrypted-media');
+      f.setAttribute('referrerpolicy','no-referrer-when-downgrade');
+      f.title = '演示视频';
+      slot.appendChild(f);
+    } else {
+      var v = document.createElement('video');
+      v.src = slot.dataset.src;
+      v.muted = true; v.loop = true; v.playsInline = true;
+      v.setAttribute('muted',''); v.setAttribute('playsinline',''); v.setAttribute('webkit-playsinline','');
+      v.autoplay = true; v.preload = 'auto';
+      v.addEventListener('loadeddata', function(){ v.play().catch(function(){}); });
+      slot.appendChild(v);
+      v.play && v.play().catch(function(){});
+    }
+  });
+}
+
+var cur = 0;
+function go(n, push){
+  n = Math.max(0, Math.min(N - 1, n));
+  if (n === cur && pages[cur].classList.contains('on')) return;
+  pages.forEach(function(p, i){ p.classList.toggle('on', i === n); });
+  cur = n;
+  var idx = n + 1;
+  elCur.textContent = pad(idx);
+  bar.style.width = (idx / N * 100) + '%';
+  mount(pages[n]);
+  if (push !== false) history.replaceState(null, '', '#p' + idx);
+}
+
+/* ── 预解码相邻页，翻页不闪白 ── */
+function preload(n){
+  for (var k = n - 1; k <= n + 2; k++){
+    if (k < 1 || k > N) continue;
+    var im = new Image(); im.src = 'slides/' + pad(k) + '.webp';
+  }
+}
+
+/* ── 交互 ── */
+addEventListener('keydown', function(e){
+  var k = e.key;
+  if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === ' ' || k === 'Enter'){ e.preventDefault(); go(cur + 1); }
+  else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace'){ e.preventDefault(); go(cur - 1); }
+  else if (k === 'Home'){ e.preventDefault(); go(0); }
+  else if (k === 'End'){ e.preventDefault(); go(N - 1); }
+  else if (k === 'f' || k === 'F'){
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+    else document.exitFullscreen && document.exitFullscreen();
+  }
+});
+/* 鼠标/触摸：点左 1/4 上一页，右 3/4 下一页；不挡视频点击 */
+addEventListener('click', function(e){
+  if (e.target.closest && e.target.closest('.slot')) return;
+  var x = e.clientX / innerWidth;
+  if (x < 0.22) go(cur - 1); else go(cur + 1);
+});
+var idleT;
+function wake(){
+  document.body.classList.remove('idle');
+  hud.classList.add('on'); hint.classList.add('on');
+  clearTimeout(idleT);
+  idleT = setTimeout(function(){ document.body.classList.add('idle'); hud.classList.remove('on'); hint.classList.remove('on'); }, 2200);
+}
+addEventListener('mousemove', wake); addEventListener('touchstart', wake, {passive:true}); wake();
+
+/* ── 开场 ── */
+var first = new Image();
+first.onload = boot.firstChild || null;
+first.src = 'slides/01.webp';
+var startIdx = 0;
+var m = /^#p(\d+)$/.exec(location.hash);
+if (m) startIdx = Math.max(0, Math.min(N, parseInt(m[1], 10)) - 1) ;
+var qp = parseInt(new URLSearchParams(location.search).get('page'), 10);
+if (qp) startIdx = Math.max(0, Math.min(N, qp) - 1);
+
+elBl.textContent = pad(startIdx + 1);
+go(startIdx, false);
+preload(startIdx + 1);
+setTimeout(function(){ boot.classList.add('gone'); }, 260);
+
+/* 缩略预览：console 里 __deck.go(9) 可跳页 */
+window.__deck = { go: go, get index(){ return cur + 1; } };
+})();
+</script>
+</body>
+</html>
