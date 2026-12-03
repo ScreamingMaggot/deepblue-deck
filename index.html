@@ -95,12 +95,12 @@ for (var i = 1; i <= N; i++){
   p.className = 'page';
   p.dataset.i = i;
 
+  // 懒加载：先不写 src，翻到这一页（或它前后页）时才发请求，首屏只拉 1 张
   var img = document.createElement('img');
   img.className = 'bg';
-  img.src = 'slides/' + pad(i) + '.webp';
   img.alt = '';
   img.decoding = 'async';
-  if (i === 1) img.fetchPriority = 'high';
+  p._img = img;
   p.appendChild(img);
 
   var list = MEDIA[i] || [];
@@ -151,6 +151,14 @@ function mount(page){
   });
 }
 
+/* ── 图片按需加载：当前页 + 前后一页，其余不动 ── */
+function ensure(i){
+  if (i < 1 || i > N) return null;
+  var img = pages[i - 1]._img;
+  if (!img.getAttribute('src')) img.src = 'slides/' + pad(i) + '.webp';
+  return img;
+}
+
 var cur = 0;
 function go(n, push){
   n = Math.max(0, Math.min(N - 1, n));
@@ -158,19 +166,16 @@ function go(n, push){
   pages.forEach(function(p, i){ p.classList.toggle('on', i === n); });
   cur = n;
   var idx = n + 1;
+  ensure(idx);                       // 当前页
+  ensure(idx + 1);                   // 下一页预热
+  setTimeout(function(){ ensure(idx + 2); ensure(idx - 1); }, 600);
   elCur.textContent = pad(idx);
   bar.style.width = (idx / N * 100) + '%';
   mount(pages[n]);
   if (push !== false) history.replaceState(null, '', '#p' + idx);
 }
 
-/* ── 预解码相邻页，翻页不闪白 ── */
-function preload(n){
-  for (var k = n - 1; k <= n + 2; k++){
-    if (k < 1 || k > N) continue;
-    var im = new Image(); im.src = 'slides/' + pad(k) + '.webp';
-  }
-}
+/* ── 相邻页预热交给 ensure()，不再单独建 Image ── */
 
 /* ── 交互 ── */
 addEventListener('keydown', function(e){
@@ -199,20 +204,24 @@ function wake(){
 }
 addEventListener('mousemove', wake); addEventListener('touchstart', wake, {passive:true}); wake();
 
-/* ── 开场 ── */
-var first = new Image();
-first.onload = boot.firstChild || null;
-first.src = 'slides/01.webp';
+/* ── 开场：等起始页那张图到位再撤黑板，避免先黑后闪 ── */
 var startIdx = 0;
 var m = /^#p(\d+)$/.exec(location.hash);
-if (m) startIdx = Math.max(0, Math.min(N, parseInt(m[1], 10)) - 1) ;
+if (m) startIdx = Math.max(0, Math.min(N, parseInt(m[1], 10)) - 1);
 var qp = parseInt(new URLSearchParams(location.search).get('page'), 10);
 if (qp) startIdx = Math.max(0, Math.min(N, qp) - 1);
 
 elBl.textContent = pad(startIdx + 1);
 go(startIdx, false);
-preload(startIdx + 1);
-setTimeout(function(){ boot.classList.add('gone'); }, 260);
+
+(function reveal(){
+  var im = pages[startIdx]._img, done = false;
+  function off(){ if (done) return; done = true; boot.classList.add('gone'); }
+  if (im.complete && im.naturalWidth) return off();
+  im.addEventListener('load', off);
+  im.addEventListener('error', off);
+  setTimeout(off, 6000);          // 网络再慢也别把人关在黑屏里
+})();
 
 /* 缩略预览：console 里 __deck.go(9) 可跳页 */
 window.__deck = { go: go, get index(){ return cur + 1; } };
